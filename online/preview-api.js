@@ -1,5 +1,5 @@
 // Stand-in for api.js in the shareable preview: same calls, no server, no login.
-import { newMine, load, visit, act, view } from './public/engine.js';
+import { newMine, load, advance, visit, act, view, score, boards } from './public/engine.js';
 
 const KEY = 'autoMinerPreview';
 let save = null;
@@ -11,6 +11,15 @@ function look() {
   const away = visit(save.mine, now());
   store();
   return { name: save.name, now: now(), away, mine: view(save.mine) };
+}
+// Nobody else plays in the preview, so these crews stand in for them. They are
+// real mines that nobody visits, started some hours before yours, most of them
+// with specialists from the first day.
+const RIVALS = [['Lazy Lou', 0, []], ['Night Shift Nel', 8, ['owl']], ['The Moles', 30, ['curator']], ['Grandma Pick', 120, ['owl', 'curator']], ['Old Company', 400, []]];
+function rivals() {
+  const { born } = save.mine;
+  return RIVALS.map(([name, hours, crew], i) =>
+    score(advance(Object.assign(newMine(born - hours * 3600, i + 1), { crew, hired: crew.length }), now()), name));
 }
 export const api = {
   preview: true,
@@ -26,5 +35,6 @@ export const api = {
     store();
     return { name: save.name, now: now(), result, mine: view(save.mine) };
   },
+  scores: async () => boards([...rivals(), score(advance(structuredClone(save.mine), now()), save.name)], save.name),
   skip: async hours => { save.skipped += hours * 3600; return look(); },
 };

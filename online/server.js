@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomInt, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { newMine, load, visit, act, view, Refused } from './public/engine.js';
+import { newMine, load, advance, visit, act, view, score, boards, Refused } from './public/engine.js';
 
 const hashPassword = promisify(scrypt);
 const sha = text => createHash('sha256').update(text).digest('hex');
@@ -34,6 +34,7 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
       token TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id), expires REAL NOT NULL);
   `);
   const q = {
+    all: db.prepare('SELECT id, name, mine FROM players'),
     byKey: db.prepare('SELECT * FROM players WHERE key = ?'),
     bySession: db.prepare('SELECT p.* FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ? AND s.expires > ?'),
     add: db.prepare('INSERT INTO players (name, key, salt, hash, mine) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'),
@@ -78,6 +79,25 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
     return { name: player.name, now: clock(), away, mine: view(mine) };
   }
 
+  // Every mine keeps digging, watched or not, so all of them are brought up to
+  // date before ranking. Saving the result keeps the next round short.
+  let ranking = { at: -Infinity, scores: [] };
+  function scores() {
+    const now = clock();
+    if (now - ranking.at < 30) return ranking.scores;
+    db.exec('BEGIN');
+    try {
+      const list = q.all.all().map(p => {
+        const mine = advance(load(JSON.parse(p.mine)), now);
+        q.save.run(JSON.stringify(mine), p.id);
+        return score(mine, p.name);
+      });
+      db.exec('COMMIT');
+      ranking = { at: now, scores: list };
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return ranking.scores;
+  }
+
   const routes = {
     async 'POST /api/signup'(req, res, body) {
       limit(req.socket.remoteAddress);
@@ -103,6 +123,11 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
       q.logout.run(sha(tokenOf(req) ?? ''));
       setCookie(res, '', 0);
       return {};
+    },
+    'GET /api/scores'(req, res, body, player) {
+      const others = scores().filter(x => x.name !== player.name);
+      const mine = advance(load(JSON.parse(player.mine)), clock());
+      return boards([...others, score(mine, player.name)], player.name);
     },
     'GET /api/mine': (req, res, body, player) => look(player),
     'POST /api/act'(req, res, body, player) {
@@ -146,7 +171,7 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
       if (!Object.hasOwn(routes, route)) throw new HttpError(404, 'Not found');
       const body = req.method === 'POST' ? await readBody(req) : {};
       let player;
-      if (path === '/api/mine' || path === '/api/act') {
+      if (['/api/mine', '/api/act', '/api/scores'].includes(path)) {
         // Read after the body has arrived: from here to the save nothing awaits,
         // so two requests can never overwrite each other's mine.
         player = q.bySession.get(sha(tokenOf(req) ?? ''), clock());

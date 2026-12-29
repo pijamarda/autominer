@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newMine, load, advance, act, visit, view, bunks, goalCost, Refused, FLOOR, VEIN_HITS, SPECIALISTS, TUNNELS } from '../public/engine.js';
+import { newMine, load, advance, act, visit, view, bunks, goalCost, score, boards, Refused, WEEK, VEIN_HITS, SPECIALISTS, TUNNELS } from '../public/engine.js';
 import { createServer } from '../server.js';
-import { run } from './pacing.mjs';
+import { run, GOAL } from './pacing.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) <= 1e-3 * Math.max(1, Math.abs(b)), `${a} is not near ${b}`);
 
@@ -17,21 +17,26 @@ test('looking often or once gives the same mine', () => {
   const often = newMine(0, 7);
   for (let t = 0; t <= 86400; t += 13) advance(often, t);
   advance(often, 86400);
-  near(often.depth, once.depth); near(often.iron, once.iron); near(often.minedSulfur, once.minedSulfur);
+  near(often.depth, once.depth); near(often.iron, once.iron); near(often.mined.sulfur, once.mined.sulfur);
   assert.equal(often.miners, once.miners);
   assert.deepEqual(often.trophies, once.trophies);
 });
 
-test('a year away is quick to work out and stops at the floor', () => {
+test('ten years away is quick to work out, and there is no bottom', () => {
   const start = performance.now();
-  const s = advance(newMine(0, 3), 365 * 86400);
-  assert.equal(s.depth, FLOOR);
-  assert.ok(Number.isFinite(s.iron));
-  assert.ok(performance.now() - start < 1000);
+  const s = newMine(0, 3);
+  let last = 0;
+  for (const years of [1, 2, 5, 10]) {
+    advance(s, years * 365 * 86400);
+    assert.ok(s.depth > last + 500, 'still getting deeper');
+    last = s.depth;
+  }
+  assert.ok(Number.isFinite(s.iron) && s.trophies.length <= 60);
+  assert.ok(performance.now() - start < 5000);
 });
 
 test('active play is three to four times as fast as leaving it alone', () => {
-  const idle = run(() => false).hoursTo[FLOOR], active = run(() => true).hoursTo[FLOOR];
+  const idle = run(() => false).hoursTo[GOAL], active = run(() => true).hoursTo[GOAL];
   assert.ok(idle / active > 2.8 && idle / active < 4.5, `ratio ${idle / active}`);
 });
 
@@ -56,7 +61,7 @@ test('a goal is saved for while away, then joins and changes the rules', () => {
   const away = visit(s, 5 * 3600);
   assert.deepEqual(away.joined, ['owl']);
   assert.equal(s.goal, null);
-  assert.deepEqual(s.saved, { iron: 0, sulfur: 0 });
+  assert.ok(Object.values(s.saved).every(n => n === 0));
   assert.ok(s.miners > 5, 'the foreman kept hiring');
 });
 
@@ -96,7 +101,8 @@ test('tunnels: two on offer, one pick, and ignoring them never stops the mine', 
   assert.ok(TUNNELS[s.tunnel]);
   while (s.depth < 100) advance(s, t += 60);
   assert.equal(s.tunnel, null);
-  assert.equal(advance(s, t + 30 * 86400).depth, FLOOR);
+  const before = s.depth;
+  assert.ok(advance(s, t + 30 * 86400).depth > before + 300);
 });
 
 test('the player cannot do the foreman\'s job', () => {
@@ -116,8 +122,49 @@ test('mines saved by the first version still load', () => {
   assert.deepEqual(load(structuredClone(s)), s);
 });
 
+test('projects need depth, repeat by themselves and never touch the foreman\'s ore', () => {
+  const s = newMine(0, 1);
+  assert.throws(() => act(s, 0, 'goal', { id: 'train' }), Refused);
+  advance(s, 2 * 86400);
+  const { silver } = s;
+  assert.ok(silver > 0 && s.depth > 300);
+  act(s, s.t, 'goal', { id: 'train' });
+  let spent = 0;
+  for (let n = 0; n < s.done.train; n++) spent += goalCost({ ...s, done: { train: n } }).silver;
+  assert.ok(spent > 0, 'the store pays for a round at once');
+  assert.ok(goalCost(s).silver > s.saved.silver);
+  near(s.silver + s.saved.silver + spent, silver);
+  advance(s, s.t + 20 * 86400);
+  assert.ok(s.done.train >= 2 && s.goal === 'train');
+  assert.equal(s.saved.iron, 0);
+});
+
+test('switching goals never loses or creates ore', () => {
+  const s = newMine(0, 1);
+  advance(s, 10 * 86400);
+  Object.assign(s, { iron: 1e9, sulfur: 1e9, silver: 1e9, gold: 1e9, hired: 3 });
+  const total = () => ['iron', 'sulfur', 'silver', 'gold'].map(o => Math.round(s[o] + s.saved[o]));
+  s.done.train = s.done.gild = 12;
+  const before = total();
+  for (const id of ['cook', 'train', 'owl', 'gild', 'train', 'cook', null]) { act(s, s.t, 'goal', { id }); assert.deepEqual(total(), before); }
+});
+
+test('score boards rank by depth and by first week, and always show the player', () => {
+  const list = Array.from({ length: 30 }, (_, i) => ({ name: `p${i}`, depth: i, week: 30 - i, days: 1, fixed: true }));
+  const b = boards(list, 'p2');
+  assert.equal(b.deepest[0].name, 'p29');
+  assert.equal(b.week[0].name, 'p0');
+  assert.equal(b.deepest.length, 11);
+  assert.deepEqual([b.deepest.at(-1).name, b.deepest.at(-1).rank, b.deepest.at(-1).you], ['p2', 28, true]);
+  const s = advance(newMine(0, 1), WEEK);
+  const { week } = score(s, 'x');
+  advance(s, 3 * WEEK);
+  assert.equal(score(s, 'x').week, week);
+  assert.ok(s.depth > week);
+});
+
 test('every specialist can be saved for and played with', () => {
-  for (const id of Object.keys(SPECIALISTS)) assert.ok(run(t => t % 21600 < 300, { goals: [id] }).hoursTo[FLOOR]);
+  for (const id of Object.keys(SPECIALISTS)) assert.ok(run(t => t % 21600 < 300, { goals: [id] }).hoursTo[GOAL]);
 });
 
 test('gas can be vented or lit, once', () => {
@@ -169,6 +216,10 @@ test('accounts: sign up, play, leave, come back', async t => {
   await call('/api/logout', {}, ada.cookie);
   assert.equal((await call('/api/mine', null, ada.cookie)).status, 401);
   now += 10 * 3600;
+  assert.equal((await call('/api/scores')).status, 401);
+  const seen = (await call('/api/scores', null, bob.cookie)).data;
+  assert.deepEqual(seen.deepest.map(x => x.name).sort(), ['Ada', 'Bob']);
+  assert.ok(seen.deepest.every(x => x.depth > 50), 'mines count while their players are away');
   assert.equal((await call('/api/login', { name: 'ada', password: 'wrong password' })).status, 401);
   const back = await call('/api/login', { name: 'ada', password: 'long enough' });
   assert.equal(back.data.away.seconds, 10 * 3600);

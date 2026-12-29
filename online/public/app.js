@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { UPGRADES, ORDERS, SPECIALISTS, TUNNELS, VEIN_HITS, FLOOR, BAND, FORK, layerAt, gasSpeed, goalCost, bunks, boost } from './engine.js';
+import { UPGRADES, ORDERS, SPECIALISTS, PROJECTS, TUNNELS, ORES, BUNK_DEPTHS, VEIN_HITS, BAND, FORK, layerAt, gasSpeed, goalCost, bunks, boost } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -14,8 +14,8 @@ const now = () => Date.now() / 1000 + offset;
 function short(n) {
   n = Math.floor(n);
   if (n < 10000) return n.toLocaleString('en');
-  const i = Math.min(4, Math.floor(Math.log10(n) / 3));
-  return `${(Math.floor(n / 1000 ** i * 10) / 10)}${['', 'k', 'M', 'B', 'T'][i]}`;
+  const units = ['', 'k', 'M', 'B', 'T', 'Qa', 'Qi'], i = Math.floor(Math.log10(n) / 3);
+  return i < units.length ? `${(Math.floor(n / 1000 ** i * 10) / 10)}${units[i]}` : n.toExponential(1).replace('+', '');
 }
 function duration(seconds) {
   const m = Math.max(1, Math.round(seconds / 60)), h = Math.floor(m / 60), d = Math.floor(h / 24);
@@ -24,6 +24,7 @@ function duration(seconds) {
   if (h) return `${say(h, 'hour')}${m % 60 ? ` ${say(m % 60, 'minute')}` : ''}`;
   return say(m, 'minute');
 }
+const amounts = cost => ORES.filter(o => cost[o]).map(o => `${short(cost[o])} ${o}`).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const perMinute = r => `${r * 60 < 10 ? (r * 60).toFixed(1) : short(r * 60)} a minute`;
 const set = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
@@ -39,7 +40,7 @@ function receive(data) {
   set('who', `Foreman ${data.name}.`);
   $('door').hidden = true; $('game').hidden = false;
   draw(); frame();
-  if (first) nextTask();
+  if (first) { nextTask(); lookAtScores(); }
   if (data.away) showAway(data.away);
   return data;
 }
@@ -134,52 +135,59 @@ function drawChoices() {
 
   const nextFork = (Math.floor(mine.depth / FORK + 1e-9) + 1) * FORK;
   set('tunnel-hint', fork ? 'The mine splits here. Pick a side tunnel, and the crew follows it until the next split.'
-    : nextFork < FLOOR ? `The mine splits again at ${nextFork} m.` : 'No more splits below here.');
+    : `The mine splits again at ${nextFork} m.`);
   setHtml('tunnels', (fork ? fork.options.map(id => choice({ act: 'tunnel', id, ...TUNNELS[id], tag: 'Choose' }))
     : tunnel ? [choice({ act: 'tunnel', id: tunnel, ...TUNNELS[tunnel], chosen: true, tag: 'Selected' })] : []).join(''));
   set('chosen-tunnel', fork ? 'Choose one!' : tunnel ? TUNNELS[tunnel].name : 'Main tunnel');
   $('chosen-tunnel').parentElement.classList.toggle('waiting', !!fork);
 
-  const free = bunks(mine) - crew.length, c = goalCost(mine);
-  const price = `${short(c.iron)} iron${c.sulfur ? ` and ${short(c.sulfur)} sulfur` : ''}`;
+  const free = bunks(mine) - crew.length, nextBunk = BUNK_DEPTHS.find(d => mine.depth < d);
+  const projects = Object.entries(PROJECTS).filter(([, p]) => mine.depth >= p.from);
+  const goalName = goal && (SPECIALISTS[goal] ?? PROJECTS[goal]).name;
   set('bunks', `${crew.length} of ${bunks(mine)} ${bunks(mine) === 1 ? 'bunk' : 'bunks'} taken`);
-  set('goal-hint', goal ? `Saving for ${SPECIALISTS[goal].name}. Half of all ore goes here, and everything you dig up yourself.`
-    : free > 0 ? `Choose who to save up for. The next one costs ${price}.`
-    : bunks(mine) < 3 ? `No free bunk. The next one opens at ${bunks(mine) * 100} m, or send someone away.` : 'No free bunk. Send someone away to make room.');
+  set('goal-hint', goal in PROJECTS ? `${goalName}: takes all the ${PROJECTS[goal].ore} you find, round after round.`
+    : goal ? `Saving for ${goalName}. Half of the iron and sulfur goes here, and everything you dig up yourself.`
+    : free > 0 ? `Choose who to save up for. The next one costs ${amounts(goalCost(mine, 'cook'))}.`
+    : `No free bunk. ${nextBunk ? `The next one opens at ${nextBunk} m, or send` : 'Send'} someone away${projects.length ? ', or start a project' : ''}.`);
   $('goal-progress').hidden = !goal;
   setHtml('specialists', Object.entries(SPECIALISTS).map(([id, p]) => crew.includes(id)
     ? `<div class="choice on"><i class="tick" aria-hidden="true"></i><span>${esc(p.name)}<small>${esc(p.about)}</small></span><button class="link" data-act="dismiss" data-id="${id}" id="dismiss-${id}">Send away</button></div>`
-    : choice({ act: 'goal', id, ...p, chosen: goal === id, tag: goal === id ? 'Selected' : free > 0 ? 'Choose' : '', disabled: free <= 0 })).join(''));
-  set('chosen-goal', goal ? SPECIALISTS[goal].name : free > 0 ? 'Choose one!' : 'Bunks full');
-  $('chosen-goal').parentElement.classList.toggle('waiting', !goal && free > 0);
+    : choice({ act: 'goal', id, ...p, chosen: goal === id, tag: goal === id ? 'Selected' : free > 0 ? 'Choose' : '', disabled: free <= 0 })).join('') + projects.map(([id, p]) =>
+    choice({ act: 'goal', id, name: `${p.name}${mine.done[id] ? `, ${mine.done[id]} done` : ''}`, about: `${p.about} Next: ${amounts(goalCost(mine, id))}.`, chosen: goal === id, tag: goal === id ? 'Selected' : 'Choose' })).join(''));
+  set('chosen-goal', goalName || (free > 0 || projects.length ? 'Choose one!' : 'Bunks full'));
+  $('chosen-goal').parentElement.classList.toggle('waiting', !goal && (free > 0 || projects.length > 0));
 }
 
 // Runs four times a second. Between answers, counts on from the last known rates.
 function frame() {
   if (!mine) return;
   const t = now(), dt = Math.max(0, t - mine.t), r = mine.rates;
-  const edge = Math.min(FLOOR, (Math.floor(mine.depth / BAND + 1e-9) + 1) * BAND);
+  const edge = (Math.floor(mine.depth / BAND + 1e-9) + 1) * BAND;
   const depth = Math.min(edge, mine.depth + r.dig * dt);
   const store = {}, saved = {}, cost = goalCost(mine);
-  for (const o of ['iron', 'sulfur']) {
+  for (const o of ORES) {
     store[o] = mine[o] + r[o] * (1 - mine.shares[o]) * dt;
     saved[o] = Math.min(cost[o], mine.saved[o] + r[o] * mine.shares[o] * dt);
   }
   set('depth', `${(Math.floor(depth * 10) / 10).toFixed(1)} m`);
-  set('layer', depth >= FLOOR ? 'Hit silver rock' : `${layerAt(mine.depth).name} layer, digging ${(r.dig * 3600).toFixed(1)} m an hour`);
-  set('iron', short(store.iron)); set('iron-rate', perMinute(r.iron));
-  set('sulfur', short(store.sulfur)); set('sulfur-rate', r.sulfur ? perMinute(r.sulfur) : 'From 100 m down');
+  set('layer', `${layerAt(mine.depth).name}${mine.depth < 1000 ? ' layer' : ''}, digging ${(r.dig * 3600).toFixed(1)} m an hour`);
+  for (const o of ORES) {
+    // Silver and gold go straight to the goal, so show what is there too.
+    set(o, short(store[o] + (o === 'silver' || o === 'gold' ? saved[o] : 0)));
+    set(`${o}-rate`, r[o] ? perMinute(r[o]) : 'From 100 m down');
+  }
+  $('silver-box').hidden = !mine.mined.silver; $('gold-box').hidden = !mine.mined.gold;
   set('miners', String(mine.miners));
   if (mine.goal) {
-    const total = cost.iron + cost.sulfur;
-    $('goal-bar').style.transform = `scaleX(${(saved.iron + saved.sulfur) / total})`;
-    const left = Math.max(...['iron', 'sulfur'].map(o => (saved[o] < cost[o] ? (cost[o] - saved[o]) / (r[o] * mine.shares[o]) : 0)));
-    set('goal-numbers', `${short(saved.iron)} of ${short(cost.iron)} iron${cost.sulfur ? `, ${short(saved.sulfur)} of ${short(cost.sulfur)} sulfur` : ''}. ${left < 1e7 ? `About ${duration(left)} to go.` : 'Dig to the sulfur first.'}`);
+    const needed = ORES.filter(o => cost[o]);
+    $('goal-bar').style.transform = `scaleX(${needed.reduce((sum, o) => sum + saved[o] / cost[o], 0) / needed.length})`;
+    const left = Math.max(...needed.map(o => (saved[o] < cost[o] ? (cost[o] - saved[o]) / (r[o] * mine.shares[o]) : 0)));
+    set('goal-numbers', `${needed.map(o => `${short(saved[o])} of ${short(cost[o])} ${o}`).join(', ')}. ${left < 1e9 ? `About ${duration(left)} to go.` : `Dig deeper to find ${needed.findLast(o => !r[o])}.`}`);
   }
   const { plan } = mine;
   const part = Math.min(...['iron', 'sulfur'].map(o => (plan.cost[o] ? Math.min(1, store[o] / plan.cost[o]) : 1)));
   $('plan-bar').style.transform = `scaleX(${part})`;
-  set('plan', `Next: ${plan.name}, ${short(plan.cost.iron)} iron${plan.cost.sulfur ? ` and ${short(plan.cost.sulfur)} sulfur` : ''}`);
+  set('plan', `Next: ${plan.name}, ${amounts(plan.cost)}`);
   const fired = mine.boostUntil - t;
   set('speed', fired > 0 ? `Fired up! Working ${boost(mine)} times as fast for ${fired > 90 ? duration(fired) : `${Math.ceil(fired)} seconds`}.` : 'Working at their own pace. Crack a vein to fire them up.');
   const rest = mine.veinAt - t, hits = Math.min(VEIN_HITS, mine.hits + taps);
@@ -198,7 +206,8 @@ function frame() {
 function showAway(a) {
   set('away-time', `The crew was on its own for ${duration(a.seconds)}.`);
   const lines = [
-    `Dug ${a.dug.toFixed(1)} m deeper`, ...a.joined.map(id => `${SPECIALISTS[id].name} joined your crew`), `Hauled up ${short(a.iron)} iron${a.sulfur >= 1 ? ` and ${short(a.sulfur)} sulfur` : ''}`,
+    `Dug ${a.dug.toFixed(1)} m deeper`, ...a.joined.map(id => `${SPECIALISTS[id].name} joined your crew`), `Hauled up ${amounts(Object.fromEntries(ORES.map(o => [o, Math.floor(a.mined[o])])))}`,
+    a.rounds > 0 && `Finished ${a.rounds} ${a.rounds === 1 ? 'round' : 'rounds'} of your project`,
     a.miners > 0 && `Hired ${a.miners} ${a.miners === 1 ? 'miner' : 'miners'}`,
     a.trophies && `Found ${a.trophies} ${a.trophies === 1 ? 'trophy' : 'trophies'}, including the ${mine.trophies.at(-1)}`,
     mine.fork && 'The mine splits. Choose a tunnel',
@@ -213,8 +222,34 @@ function showAway(a) {
 const DOING = ['Arguing with', 'Tunnelling around', 'Politely moving', 'Naming', 'Undermining', 'Hitting', 'Apologising to', 'Filing a report about', 'Out-staring', 'Weighing', 'Licking', 'Negotiating with'];
 const THING = {
   iron: ['a stubborn boulder', 'some very red dirt', 'a rock shaped like Otis', 'a load-bearing pebble', 'an iron nugget with ambitions', 'the same wall as yesterday', 'a mole of some importance', 'a suspicious echo'],
+  silver: ['their own reflection', 'a very polite wall', 'a silver spoon, still set', 'a polished corridor', 'whoever keeps dusting down here', 'a boulder in a good suit', 'a mirror that nods back'],
+  gold: ['a nugget with a lawyer', 'fool\'s gold and its owner', 'a door with no wall', 'a golden echo', 'a dragon-shaped rock, hopefully a rock', 'a tunnel that was not here before', 'a chandelier'],
+  deep: ['something\'s doorbell', 'the concept of down', 'a wall that breathes', 'a miner who looks just like Otis', 'the other side of the map', 'a very old lullaby', 'a queue of moles'],
   sulfur: ['a smell with a personality', 'a yellow boulder', 'a crystal that hums', 'an egg-scented wall', 'a bubbling puddle', 'whoever keeps tapping back', 'a warm draught', 'a sulfur lump in a bad mood'],
 };
+// --- High scores -------------------------------------------------------------
+
+let scores = null, board = 'deepest';
+const BOARDS = {
+  deepest: ['Deepest', 'Every mine, by how deep it is right now.'],
+  week: ['First week', 'How deep each mine got in its first 7 days, so new mines can win too.'],
+};
+function drawBoard() {
+  setHtml('board-tabs', Object.entries(BOARDS).map(([id, [name]]) => `<button data-board="${id}" id="board-${id}" aria-pressed="${board === id}">${name}</button>`).join(''));
+  set('board-hint', BOARDS[board][1] + (api.preview ? ' The other crews here are run by the game.' : ''));
+  if (!scores) return;
+  setHtml('board', scores[board].map(x => {
+    const age = board === 'week' && !x.fixed ? `Day ${x.days + 1} of 7` : `${x.days} ${x.days === 1 ? 'day' : 'days'} old`;
+    return `<li class="${x.you ? 'you' : ''}"><b>${x.rank}</b><span>${esc(x.name)}${x.you ? ' (you)' : ''}<small>${age}</small></span><b>${x.depth.toFixed(1)} m</b></li>`;
+  }).join(''));
+}
+async function lookAtScores() {
+  if (!mine || document.hidden) return;
+  try { scores = await api.scores(); drawBoard(); } catch { /* the last known board stays up */ }
+}
+
+// --- The task line -------------------------------------------------------------
+
 let taskTimer;
 function nextTask() {
   clearTimeout(taskTimer);
@@ -233,6 +268,7 @@ document.addEventListener('click', e => {
   const button = e.target.closest('button');
   if (!button) return;
   const { act, id, skip, go } = button.dataset;
+  if (button.dataset.board) { board = button.dataset.board; return drawBoard(); }
   if (go) return $(go).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   if (button.getAttribute('aria-pressed') === 'true') return;
   if (act === 'dismiss' && !button.dataset.sure) {
@@ -240,7 +276,7 @@ document.addEventListener('click', e => {
     setTimeout(() => { delete button.dataset.sure; button.textContent = 'Send away'; }, 4000);
     return;
   }
-  if (skip) { flushTaps(); send(() => api.skip(Number(skip))); }
+  if (skip) { flushTaps(); send(() => api.skip(Number(skip))).then(lookAtScores); }
   else if (act === 'tap') {
     if (mine.hits + taps >= VEIN_HITS) return;
     taps++; float('Clang!'); frame();
@@ -269,4 +305,5 @@ $('logout').textContent = api.preview ? 'Start over' : 'Log out';
 setInterval(frame, 250);
 setInterval(flushTaps, 500);
 setInterval(() => { if (mine && !document.hidden) look(); }, 10000);
+setInterval(lookAtScores, 60000);
 look();

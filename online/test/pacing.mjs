@@ -1,5 +1,7 @@
 // Prints how long different kinds of player take. Run: npm run pacing
-import { newMine, advance, visit, act, bunks, SPECIALISTS, FLOOR } from '../public/engine.js';
+import { newMine, advance, visit, act, bunks, SPECIALISTS } from '../public/engine.js';
+
+export const GOAL = 300; // the depth these runs are timed to
 
 function play(s, now, { goals, tunnels }) {
   const go = (a, x) => act(s, now, a, x);
@@ -17,8 +19,8 @@ export function run(isPlaying, { seed = 1, hours = 24 * 14, ...style } = {}) {
   for (let t = 0; t <= hours * 3600; t += 5) {
     if (isPlaying(t)) { visit(s, t); play(s, t, how); } else advance(s, t);
     while (joined.length < s.hired) joined.push(+(t / 3600).toFixed(1));
-    for (const d of [10, 50, 100, 200, FLOOR]) if (s.depth >= d && !at[d]) at[d] = +(t / 3600).toFixed(1);
-    if (s.depth >= FLOOR) break;
+    for (const d of [10, 50, 100, 200, GOAL]) if (s.depth >= d && !at[d]) at[d] = +(t / 3600).toFixed(1);
+    if (s.depth >= GOAL) break;
   }
   return { hoursTo: at, joined, miners: s.miners, up: Object.values(s.up).join('/') };
 }
@@ -31,5 +33,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   print('always playing', run(() => true));
   print('5 min, 4x, no goals', run(visits, { goals: [] }));
   print('5 min, 4x, hauling', run(visits, { order: 'haul' }));
+  const deep = newMine(0, 1);
+  print('never returns, by day', Object.fromEntries([1, 7, 30, 365].map(d => [d, Math.round(advance(deep, d * 24 * h).depth)])));
   for (const id of Object.keys(SPECIALISTS)) print(`5 min, 4x, only ${id}`, run(visits, { goals: [id] }));
 }
