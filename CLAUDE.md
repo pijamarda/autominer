@@ -65,3 +65,7 @@ Uses custom `AdjustingInterval` class (lines 43-67) to handle drift-resistant ti
 - Resource generation from miners
 - UI updates
 - Auto-buy functionality
+
+## Online version
+
+`online/` is the new idle version with login and a small server. It shares no code with `dist/`. Read `online/README.md` first. Run `npm test` there after changing rules, and `npm run pacing` after changing prices or speeds.

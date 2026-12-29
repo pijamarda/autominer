@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Auto Miner</title>
+<meta name="claude:search" content="An idle mining game called Auto Miner. A crew digs a mine deeper by itself, collects silly trophies and keeps a journal, even while the player is away. Tapping ore veins and handling gas pockets speeds it up. Red and yellow rock layers in cross-section, made for phones. Similar to Progress Quest, clicker and incremental games.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-layer="iron">
+
+<main id="door" hidden>
+  <form id="enter">
+    <h1>Auto Miner</h1>
+    <p id="pitch">Your crew digs day and night, with or without you. Drop in to hurry them along.</p>
+    <label>Foreman's name <input id="name" name="name" autocomplete="username" maxlength="20" required></label>
+    <label id="secret">Password <input id="password" name="password" type="password" autocomplete="current-password" minlength="8"></label>
+    <p id="door-error" role="alert"></p>
+    <button class="main" value="signup">Start a new mine</button>
+    <button value="login" id="login">Back to my mine</button>
+  </form>
+</main>
+
+<main id="game" hidden>
+  <section id="scene" aria-label="The mine">
+    <svg id="art" viewBox="0 0 390 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+    <header>
+      <p id="depth"></p>
+      <p id="layer"></p>
+    </header>
+    <button id="vein" data-act="tap">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <path class="rock" d="M14 74 26 34 58 12l34 12 18 36-12 38-38 14-34-10Z"/>
+        <path class="shade" d="M14 74 26 102l34 10 38-14 12-38-30 22-34 2Z"/>
+        <path class="seam" d="m34 46 16-10 10 12-12 14Zm36-14 14 6-4 16-14-6ZM50 74l18-8 12 14-20 12Zm36-6 12-8-2 18Z"/>
+        <path class="crack" id="crack" pathLength="100" d="M60 12 54 34l14 12-10 18 16 10-12 16 8 20"/>
+      </svg>
+      <span id="vein-text"></span>
+    </button>
+    <div id="floats" aria-hidden="true"></div>
+  </section>
+
+  <section id="now">
+    <p id="task"></p>
+    <div class="bar"><i id="task-bar"></i></div>
+    <p id="speed"></p>
+  </section>
+
+  <section id="gas" hidden role="status">
+    <h2>Gas pocket!</h2>
+    <p id="gas-text"></p>
+    <div class="pair" id="gas-choices">
+      <button data-act="vent">Vent it<small>Safe. Clears in 2 minutes</small></button>
+      <button data-act="ignite" class="main">Light it<small>70%: sulfur. 30%: miners quit</small></button>
+    </div>
+  </section>
+
+  <section id="stores">
+    <div><b id="iron"></b><span>Iron</span><small id="iron-rate"></small></div>
+    <div><b id="sulfur"></b><span>Sulfur</span><small id="sulfur-rate"></small></div>
+    <div><b id="miners"></b><span>Miners</span><button data-act="hire" id="hire"></button></div>
+  </section>
+
+  <p id="message" role="alert"></p>
+
+  <div id="columns">
+    <div>
+      <section>
+        <h2>Standing order</h2>
+        <div class="pair" id="orders"></div>
+      </section>
+      <section>
+        <h2>Upgrades</h2>
+        <ul id="upgrades"></ul>
+      </section>
+    </div>
+    <div>
+      <section>
+        <h2>Journal</h2>
+        <ol id="journal"></ol>
+      </section>
+      <section>
+        <h2>Trophy shelf <span id="found"></span></h2>
+        <ul id="trophies"></ul>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    <div id="tools" hidden>
+      <p>Preview tools. Skip time to see what the crew does without you.</p>
+      <div class="pair"><button data-skip="1">Skip 1 hour</button><button data-skip="8">Skip 8 hours</button></div>
+    </div>
+    <p><span id="who"></span> <button id="logout" class="link"></button></p>
+  </footer>
+</main>
+
+<dialog id="away">
+  <h2>While you were away</h2>
+  <p id="away-time"></p>
+  <ul id="away-list"></ul>
+  <form method="dialog"><button class="main">Back to work</button></form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
