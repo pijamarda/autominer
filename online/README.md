@@ -1,6 +1,9 @@
 # Auto Miner online
 
-An idle mine in the spirit of Progress Quest. The crew digs, hires, upgrades and collects trophies by itself, day and night. Dropping in to crack veins and deal with gas speeds it up.
+An idle mine in the spirit of Progress Quest. The crew digs and collects trophies by itself, day and night.
+
+- **The foreman** hires miners and buys tools, so the mine grows with nobody watching.
+- **The player** decides what the foreman never does: dig or haul, which specialist to save up for (three bunks, six candidates), and which tunnel to follow every 50 m. Cracking veins and handling gas speeds things up.
 
 ## Run it
 

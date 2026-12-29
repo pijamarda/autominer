@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { UPGRADES, ORDERS, VEIN_HITS, FLOOR, BAND, layerAt, hireCost, upgradeCost, gasSpeed } from './engine.js';
+import { UPGRADES, ORDERS, SPECIALISTS, TUNNELS, VEIN_HITS, FLOOR, BAND, FORK, layerAt, gasSpeed, goalCost, bunks, boost } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -108,13 +108,9 @@ function draw() {
   document.body.dataset.layer = layerAt(mine.depth).id;
   setHtml('art', art());
   $('art').classList.toggle('fired', mine.boostUntil > now());
-  setHtml('orders', Object.entries(ORDERS).map(([id, o]) =>
-    `<button data-act="order" data-id="${id}" id="order-${id}" aria-pressed="${mine.order === id}">${o.name}<small>${o.about}</small></button>`).join(''));
-  setHtml('upgrades', Object.entries(UPGRADES).map(([id, u]) => {
-    const level = mine.up[id], c = upgradeCost(mine, id);
-    const price = [c.iron && `${short(c.iron)} iron`, c.sulfur && `${short(c.sulfur)} sulfur`].filter(Boolean).join('<br>');
-    return `<li><div><b>${u.name}${level ? `, level ${level}` : ''}</b><small>${u.about}</small></div>${level >= u.max ? '<span>Finished</span>' : `<button data-act="upgrade" data-id="${id}" id="up-${id}" aria-label="Buy ${u.name}">${price}</button>`}</li>`;
-  }).join(''));
+  drawChoices();
+  setHtml('upgrades', Object.entries(UPGRADES).map(([id, u]) =>
+    `<li><b>${u.name}</b><small>${u.about}</small><span>Level ${mine.up[id]}</span></li>`).join(''));
   const today = new Date(now() * 1000).toDateString();
   setHtml('journal', mine.journal.slice().reverse().map(e => {
     const at = new Date(e.t * 1000);
@@ -125,25 +121,67 @@ function draw() {
   setHtml('trophies', mine.trophies.length ? mine.trophies.slice().reverse().map(t => `<li>${esc(t)}</li>`).join('') : '<li>Empty. Give it a few minutes.</li>');
 }
 
+// One look for every choice: a filled card with a tick is what you have chosen.
+function choice({ act, id, name, about, chosen, tag, disabled }) {
+  return `<button class="choice" data-act="${act}" data-id="${id}" id="${act}-${id}" aria-pressed="${!!chosen}" ${disabled ? 'disabled' : ''}>
+    <i class="tick" aria-hidden="true"></i><span>${esc(name)}<small>${esc(about)}</small></span><em>${esc(tag)}</em></button>`;
+}
+function drawChoices() {
+  const { order, goal, crew, tunnel, fork } = mine;
+  setHtml('orders', Object.entries(ORDERS).map(([id, o]) =>
+    choice({ act: 'order', id, ...o, chosen: order === id, tag: order === id ? 'Selected' : 'Switch' })).join(''));
+  set('chosen-order', ORDERS[order].name);
+
+  const nextFork = (Math.floor(mine.depth / FORK + 1e-9) + 1) * FORK;
+  set('tunnel-hint', fork ? 'The mine splits here. Pick a side tunnel, and the crew follows it until the next split.'
+    : nextFork < FLOOR ? `The mine splits again at ${nextFork} m.` : 'No more splits below here.');
+  setHtml('tunnels', (fork ? fork.options.map(id => choice({ act: 'tunnel', id, ...TUNNELS[id], tag: 'Choose' }))
+    : tunnel ? [choice({ act: 'tunnel', id: tunnel, ...TUNNELS[tunnel], chosen: true, tag: 'Selected' })] : []).join(''));
+  set('chosen-tunnel', fork ? 'Choose one!' : tunnel ? TUNNELS[tunnel].name : 'Main tunnel');
+  $('chosen-tunnel').parentElement.classList.toggle('waiting', !!fork);
+
+  const free = bunks(mine) - crew.length, c = goalCost(mine);
+  const price = `${short(c.iron)} iron${c.sulfur ? ` and ${short(c.sulfur)} sulfur` : ''}`;
+  set('bunks', `${crew.length} of ${bunks(mine)} ${bunks(mine) === 1 ? 'bunk' : 'bunks'} taken`);
+  set('goal-hint', goal ? `Saving for ${SPECIALISTS[goal].name}. Half of all ore goes here, and everything you dig up yourself.`
+    : free > 0 ? `Choose who to save up for. The next one costs ${price}.`
+    : bunks(mine) < 3 ? `No free bunk. The next one opens at ${bunks(mine) * 100} m, or send someone away.` : 'No free bunk. Send someone away to make room.');
+  $('goal-progress').hidden = !goal;
+  setHtml('specialists', Object.entries(SPECIALISTS).map(([id, p]) => crew.includes(id)
+    ? `<div class="choice on"><i class="tick" aria-hidden="true"></i><span>${esc(p.name)}<small>${esc(p.about)}</small></span><button class="link" data-act="dismiss" data-id="${id}" id="dismiss-${id}">Send away</button></div>`
+    : choice({ act: 'goal', id, ...p, chosen: goal === id, tag: goal === id ? 'Selected' : free > 0 ? 'Choose' : '', disabled: free <= 0 })).join(''));
+  set('chosen-goal', goal ? SPECIALISTS[goal].name : free > 0 ? 'Choose one!' : 'Bunks full');
+  $('chosen-goal').parentElement.classList.toggle('waiting', !goal && free > 0);
+}
+
 // Runs four times a second. Between answers, counts on from the last known rates.
 function frame() {
   if (!mine) return;
   const t = now(), dt = Math.max(0, t - mine.t), r = mine.rates;
   const edge = Math.min(FLOOR, (Math.floor(mine.depth / BAND + 1e-9) + 1) * BAND);
-  const depth = Math.min(edge, mine.depth + r.dig * dt), iron = mine.iron + r.iron * dt, sulfur = mine.sulfur + r.sulfur * dt;
+  const depth = Math.min(edge, mine.depth + r.dig * dt);
+  const store = {}, saved = {}, cost = goalCost(mine);
+  for (const o of ['iron', 'sulfur']) {
+    store[o] = mine[o] + r[o] * (1 - mine.shares[o]) * dt;
+    saved[o] = Math.min(cost[o], mine.saved[o] + r[o] * mine.shares[o] * dt);
+  }
   set('depth', `${(Math.floor(depth * 10) / 10).toFixed(1)} m`);
   set('layer', depth >= FLOOR ? 'Hit silver rock' : `${layerAt(mine.depth).name} layer, digging ${(r.dig * 3600).toFixed(1)} m an hour`);
-  set('iron', short(iron)); set('iron-rate', perMinute(r.iron));
-  set('sulfur', short(sulfur)); set('sulfur-rate', r.sulfur ? perMinute(r.sulfur) : 'From 100 m down');
+  set('iron', short(store.iron)); set('iron-rate', perMinute(r.iron));
+  set('sulfur', short(store.sulfur)); set('sulfur-rate', r.sulfur ? perMinute(r.sulfur) : 'From 100 m down');
   set('miners', String(mine.miners));
-  set('hire', `Hire: ${short(hireCost(mine))} iron`);
-  $('hire').disabled = iron < hireCost(mine);
-  for (const id of Object.keys(UPGRADES)) {
-    const button = $(`up-${id}`), c = upgradeCost(mine, id);
-    if (button) button.disabled = iron < c.iron || sulfur < c.sulfur;
+  if (mine.goal) {
+    const total = cost.iron + cost.sulfur;
+    $('goal-bar').style.transform = `scaleX(${(saved.iron + saved.sulfur) / total})`;
+    const left = Math.max(...['iron', 'sulfur'].map(o => (saved[o] < cost[o] ? (cost[o] - saved[o]) / (r[o] * mine.shares[o]) : 0)));
+    set('goal-numbers', `${short(saved.iron)} of ${short(cost.iron)} iron${cost.sulfur ? `, ${short(saved.sulfur)} of ${short(cost.sulfur)} sulfur` : ''}. ${left < 1e7 ? `About ${duration(left)} to go.` : 'Dig to the sulfur first.'}`);
   }
-  const boost = mine.boostUntil - t;
-  set('speed', boost > 0 ? `Fired up! Working 2.5 times as fast for ${boost > 90 ? duration(boost) : `${Math.ceil(boost)} seconds`}.` : 'Working at their own pace. Crack a vein to fire them up.');
+  const { plan } = mine;
+  const part = Math.min(...['iron', 'sulfur'].map(o => (plan.cost[o] ? Math.min(1, store[o] / plan.cost[o]) : 1)));
+  $('plan-bar').style.transform = `scaleX(${part})`;
+  set('plan', `Next: ${plan.name}, ${short(plan.cost.iron)} iron${plan.cost.sulfur ? ` and ${short(plan.cost.sulfur)} sulfur` : ''}`);
+  const fired = mine.boostUntil - t;
+  set('speed', fired > 0 ? `Fired up! Working ${boost(mine)} times as fast for ${fired > 90 ? duration(fired) : `${Math.ceil(fired)} seconds`}.` : 'Working at their own pace. Crack a vein to fire them up.');
   const rest = mine.veinAt - t, hits = Math.min(VEIN_HITS, mine.hits + taps);
   $('vein').disabled = rest > 0;
   set('vein-text', rest > 0 ? `Next vein ${clock(rest + 1)}` : `Tap! ${VEIN_HITS - hits} to go`);
@@ -152,6 +190,7 @@ function frame() {
   if (mine.gas) {
     set('gas-text', mine.gas.venting ? `Venting. Clear in ${clock(Math.max(0, mine.gas.until - t))}.`
       : `The crew works at ${Math.round(gasSpeed(mine) * 100)}% speed. It clears by itself in ${duration(mine.gas.until - t)}.`);
+    set('ignite-odds', mine.crew.includes('blaster') ? 'Otis never misses: double sulfur' : '70%: sulfur. 30%: miners quit');
     $('gas-choices').hidden = mine.gas.venting;
   }
 }
@@ -159,9 +198,11 @@ function frame() {
 function showAway(a) {
   set('away-time', `The crew was on its own for ${duration(a.seconds)}.`);
   const lines = [
-    `Dug ${a.dug.toFixed(1)} m deeper`, `Hauled up ${short(a.iron)} iron${a.sulfur >= 1 ? ` and ${short(a.sulfur)} sulfur` : ''}`,
+    `Dug ${a.dug.toFixed(1)} m deeper`, ...a.joined.map(id => `${SPECIALISTS[id].name} joined your crew`), `Hauled up ${short(a.iron)} iron${a.sulfur >= 1 ? ` and ${short(a.sulfur)} sulfur` : ''}`,
     a.miners > 0 && `Hired ${a.miners} ${a.miners === 1 ? 'miner' : 'miners'}`,
     a.trophies && `Found ${a.trophies} ${a.trophies === 1 ? 'trophy' : 'trophies'}, including the ${mine.trophies.at(-1)}`,
+    mine.fork && 'The mine splits. Choose a tunnel',
+    !mine.goal && mine.crew.length < bunks(mine) && 'There is a free bunk. Choose a new goal',
   ];
   setHtml('away-list', lines.filter(Boolean).map(l => `<li>${esc(l)}</li>`).join(''));
   if (!$('away').open) $('away').showModal();
@@ -179,7 +220,7 @@ function nextTask() {
   clearTimeout(taskTimer);
   let ms = 6000 + Math.random() * 6000;
   if (mine) {
-    if (mine.boostUntil > now()) ms /= 2.5;
+    if (mine.boostUntil > now()) ms /= boost(mine);
     set('task', mine.gas ? 'Holding their breath…' : `${pickOne(DOING)} ${pickOne(THING[layerAt(mine.depth).id])}…`);
     $('task-bar').animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: ms, fill: 'forwards' });
   }
@@ -191,7 +232,14 @@ function nextTask() {
 document.addEventListener('click', e => {
   const button = e.target.closest('button');
   if (!button) return;
-  const { act, id, skip } = button.dataset;
+  const { act, id, skip, go } = button.dataset;
+  if (go) return $(go).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (button.getAttribute('aria-pressed') === 'true') return;
+  if (act === 'dismiss' && !button.dataset.sure) {
+    button.dataset.sure = 1; button.textContent = 'Tap again to confirm';
+    setTimeout(() => { delete button.dataset.sure; button.textContent = 'Send away'; }, 4000);
+    return;
+  }
   if (skip) { flushTaps(); send(() => api.skip(Number(skip))); }
   else if (act === 'tap') {
     if (mine.hits + taps >= VEIN_HITS) return;

@@ -1,9 +1,9 @@
 // Stand-in for api.js in the shareable preview: same calls, no server, no login.
-import { newMine, visit, act, view } from './public/engine.js';
+import { newMine, load, visit, act, view } from './public/engine.js';
 
 const KEY = 'autoMinerPreview';
 let save = null;
-try { save = JSON.parse(localStorage.getItem(KEY)); } catch { /* nothing saved, or storage is off */ }
+try { save = JSON.parse(localStorage.getItem(KEY)); if (save) load(save.mine); } catch { /* nothing saved, or storage is off */ }
 const now = () => Date.now() / 1000 + save.skipped;
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* plays on, unsaved */ } };
 function look() {

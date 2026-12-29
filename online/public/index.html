@@ -47,35 +47,58 @@
     <p id="speed"></p>
   </section>
 
+  <nav id="chosen" aria-label="What you have chosen">
+    <button data-go="order-section"><small>Order</small><span id="chosen-order"></span></button>
+    <button data-go="goal-section"><small>Goal</small><span id="chosen-goal"></span></button>
+    <button data-go="tunnel-section"><small>Tunnel</small><span id="chosen-tunnel"></span></button>
+  </nav>
+
   <section id="gas" hidden role="status">
     <h2>Gas pocket!</h2>
     <p id="gas-text"></p>
     <div class="pair" id="gas-choices">
       <button data-act="vent">Vent it<small>Safe. Clears in 2 minutes</small></button>
-      <button data-act="ignite" class="main">Light it<small>70%: sulfur. 30%: miners quit</small></button>
+      <button data-act="ignite">Light it<small id="ignite-odds"></small></button>
     </div>
   </section>
 
   <section id="stores">
     <div><b id="iron"></b><span>Iron</span><small id="iron-rate"></small></div>
     <div><b id="sulfur"></b><span>Sulfur</span><small id="sulfur-rate"></small></div>
-    <div><b id="miners"></b><span>Miners</span><button data-act="hire" id="hire"></button></div>
+    <div><b id="miners"></b><span>Miners</span><small>Hired by the foreman</small></div>
   </section>
 
   <p id="message" role="alert"></p>
 
   <div id="columns">
     <div>
-      <section>
-        <h2>Standing order</h2>
-        <div class="pair" id="orders"></div>
+      <section id="order-section">
+        <h2>Your order</h2>
+        <div class="choices" id="orders"></div>
       </section>
-      <section>
-        <h2>Upgrades</h2>
-        <ul id="upgrades"></ul>
+      <section id="tunnel-section">
+        <h2>Your tunnel</h2>
+        <p class="hint" id="tunnel-hint"></p>
+        <div class="choices" id="tunnels"></div>
+      </section>
+      <section id="goal-section">
+        <h2>Your goal <span id="bunks"></span></h2>
+        <p class="hint" id="goal-hint"></p>
+        <div id="goal-progress">
+          <div class="bar"><i id="goal-bar"></i></div>
+          <p id="goal-numbers"></p>
+        </div>
+        <div class="choices" id="specialists"></div>
       </section>
     </div>
     <div>
+      <section>
+        <h2>The foreman's business</h2>
+        <p class="hint">Hires miners and buys tools without asking, with the ore you don't set aside.</p>
+        <p id="plan"></p>
+        <div class="bar"><i id="plan-bar"></i></div>
+        <ul id="upgrades"></ul>
+      </section>
       <section>
         <h2>Journal</h2>
         <ol id="journal"></ol>

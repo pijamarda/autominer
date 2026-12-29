@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomInt, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { newMine, visit, act, view, Refused } from './public/engine.js';
+import { newMine, load, visit, act, view, Refused } from './public/engine.js';
 
 const hashPassword = promisify(scrypt);
 const sha = text => createHash('sha256').update(text).digest('hex');
@@ -72,7 +72,7 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
   const tokenOf = req => /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
 
   function look(player) {
-    const mine = JSON.parse(player.mine);
+    const mine = load(JSON.parse(player.mine));
     const away = visit(mine, clock());
     q.save.run(JSON.stringify(mine), player.id);
     return { name: player.name, now: clock(), away, mine: view(mine) };
@@ -106,7 +106,7 @@ export function createServer({ file = ':memory:', clock = () => Date.now() / 100
     },
     'GET /api/mine': (req, res, body, player) => look(player),
     'POST /api/act'(req, res, body, player) {
-      const mine = JSON.parse(player.mine);
+      const mine = load(JSON.parse(player.mine));
       const args = body.args && typeof body.args === 'object' ? body.args : {};
       const result = act(mine, clock(), body.action, args);
       q.save.run(JSON.stringify(mine), player.id);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newMine, advance, act, visit, view, Refused, FLOOR, VEIN_HITS, UPGRADES } from '../public/engine.js';
+import { newMine, load, advance, act, visit, view, bunks, goalCost, Refused, FLOOR, VEIN_HITS, SPECIALISTS, TUNNELS } from '../public/engine.js';
 import { createServer } from '../server.js';
 import { run } from './pacing.mjs';
 
@@ -30,9 +30,9 @@ test('a year away is quick to work out and stops at the floor', () => {
   assert.ok(performance.now() - start < 1000);
 });
 
-test('active play is about three times as fast as leaving it alone', () => {
+test('active play is three to four times as fast as leaving it alone', () => {
   const idle = run(() => false).hoursTo[FLOOR], active = run(() => true).hoursTo[FLOOR];
-  assert.ok(idle / active > 2.3 && idle / active < 4, `ratio ${idle / active}`);
+  assert.ok(idle / active > 2.8 && idle / active < 4.5, `ratio ${idle / active}`);
 });
 
 test('impossible tapping is ignored', () => {
@@ -50,22 +50,74 @@ test('cracking a vein fires up the crew, then the vein rests', () => {
   assert.throws(() => act(s, 1010, 'tap', { n: 1 }), Refused);
 });
 
-test('stockpiling keeps the foreman from spending', () => {
+test('a goal is saved for while away, then joins and changes the rules', () => {
   const s = newMine(0, 1);
-  act(s, 0, 'order', { id: 'stock' });
-  advance(s, 6 * 3600);
-  assert.equal(s.miners, 2);
-  assert.ok(s.iron > 100);
+  act(s, 0, 'goal', { id: 'owl' });
+  const away = visit(s, 5 * 3600);
+  assert.deepEqual(away.joined, ['owl']);
+  assert.equal(s.goal, null);
+  assert.deepEqual(s.saved, { iron: 0, sulfur: 0 });
+  assert.ok(s.miners > 5, 'the foreman kept hiring');
 });
 
-test('cannot buy without ore, past the top level, or things that do not exist', () => {
+test('ore the player digs up goes to the goal, and dropping the goal gives it back', () => {
+  const s = newMine(1000, 1);
+  act(s, 1000, 'goal', { id: 'cook' });
+  act(s, 1000, 'tap', { n: 10 });
+  assert.equal(s.iron, 0);
+  assert.equal(s.saved.iron, 10);
+  act(s, 1000, 'goal', { id: 'curator' });
+  assert.equal(s.saved.iron, 10);
+  act(s, 1000, 'goal', { id: null });
+  assert.equal(s.iron, 10);
+});
+
+test('bunks limit the crew, and a taken bunk can be freed', () => {
   const s = newMine(0, 1);
-  assert.throws(() => act(s, 0, 'hire'), Refused);
-  assert.throws(() => act(s, 0, 'upgrade', { id: 'picks' }), Refused);
-  assert.throws(() => act(s, 0, 'upgrade', { id: 'toString' }), Refused);
-  assert.throws(() => act(s, 0, 'constructor'), Refused);
-  s.iron = s.sulfur = 1e9; s.up.pump = UPGRADES.pump.max;
-  assert.throws(() => act(s, 0, 'upgrade', { id: 'pump' }), Refused);
+  s.crew = ['cook'];
+  assert.equal(bunks(s), 1);
+  assert.throws(() => act(s, 0, 'goal', { id: 'owl' }), Refused);
+  assert.throws(() => act(s, 0, 'dismiss', { id: 'owl' }), Refused);
+  act(s, 0, 'dismiss', { id: 'cook' });
+  act(s, 0, 'goal', { id: 'owl' });
+  for (const id of ['toString', 'nobody', undefined]) assert.throws(() => act(s, 0, 'goal', { id }), Refused);
+  for (s.hired = 0; s.hired < 8; s.hired++) assert.ok(goalCost(s).iron > 0 && Number.isFinite(goalCost(s).sulfur));
+});
+
+test('tunnels: two on offer, one pick, and ignoring them never stops the mine', () => {
+  const s = newMine(0, 2);
+  assert.throws(() => act(s, 0, 'tunnel', { id: 'soft' }), Refused);
+  let t = 0;
+  while (!s.fork) advance(s, t += 60);
+  assert.equal(new Set(s.fork.options).size, 2);
+  const [a, b] = s.fork.options;
+  act(s, t, 'tunnel', { id: a });
+  assert.throws(() => act(s, t, 'tunnel', { id: b }), Refused);
+  assert.ok(TUNNELS[s.tunnel]);
+  while (s.depth < 100) advance(s, t += 60);
+  assert.equal(s.tunnel, null);
+  assert.equal(advance(s, t + 30 * 86400).depth, FLOOR);
+});
+
+test('the player cannot do the foreman\'s job', () => {
+  const s = newMine(0, 1);
+  for (const a of ['hire', 'upgrade', 'constructor']) assert.throws(() => act(s, 0, a, { id: 'picks' }), Refused);
+});
+
+test('mines saved by the first version still load', () => {
+  const old = { v: 1, t: 0, seenAt: 0, rng: 5, depth: 162, iron: 61, sulfur: 4762, miners: 49, order: 'stock',
+    up: { picks: 5, carts: 5, lamps: 5, pump: 3, powder: 4, canteen: 4 }, boostUntil: 0, hits: 3, veinAt: 0, lastTap: 0,
+    gas: null, gasAt: 4000, findAt: 1000, dug: 162, minedIron: 5e4, minedSulfur: 6e3, trophies: ['Rusty spoon of Destiny'], found: 11, journal: [] };
+  const s = load(structuredClone(old));
+  assert.equal(s.order, 'haul');
+  assert.equal(s.fork.options.length, 2);
+  advance(s, 3600);
+  assert.ok(s.depth > 162 && view(s).plan.name);
+  assert.deepEqual(load(structuredClone(s)), s);
+});
+
+test('every specialist can be saved for and played with', () => {
+  for (const id of Object.keys(SPECIALISTS)) assert.ok(run(t => t % 21600 < 300, { goals: [id] }).hoursTo[FLOOR]);
 });
 
 test('gas can be vented or lit, once', () => {
@@ -110,7 +162,7 @@ test('accounts: sign up, play, leave, come back', async t => {
   const bob = await call('/api/signup', { name: 'Bob', password: 'long enough' });
 
   assert.equal((await call('/api/act', { action: 'tap', args: { n: 15 } }, ada.cookie)).status, 200);
-  assert.equal((await call('/api/act', { action: 'hire' }, bob.cookie)).status, 409);
+  assert.equal((await call('/api/act', { action: 'dismiss', args: { id: 'cook' } }, bob.cookie)).status, 409);
   assert.equal((await call('/api/act', { action: 'tap', args: { n: 1 } }, ada.cookie, 'text/plain')).status, 415);
   assert.equal((await call('/api/mine', null, bob.cookie)).data.mine.iron, 0);
 

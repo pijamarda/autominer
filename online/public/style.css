@@ -11,7 +11,7 @@ h2 span { color: var(--soft); font-weight: 600; }
 small { display: block; font: 400 14px/1.3 Barlow, system-ui, sans-serif; }
 
 button { min-height: 48px; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--line); color: var(--ink); font-size: 19px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
-button.main, button[aria-pressed=true] { background: var(--ore); color: #2b0f10; }
+button.main { background: var(--ore); color: #2b0f10; }
 button:disabled { opacity: .5; cursor: default; }
 button:active:not(:disabled) { transform: translateY(2px); }
 button.link { background: none; padding: 8px; font: inherit; text-decoration: underline; color: var(--soft); }
@@ -45,7 +45,7 @@ input { height: 48px; padding: 0 12px; border: 2px solid var(--line); border-rad
 .fired .pick { animation-duration: .35s; }
 @keyframes swing { from { transform: rotate(-38deg); } to { transform: rotate(28deg); } }
 
-#now, #gas, #stores, #columns, footer, #message { width: min(1080px, 100%); margin-inline: auto; padding-inline: 16px; }
+#now, #gas, #stores, #chosen, #columns, footer, #message { width: min(1080px, 100%); margin-inline: auto; padding-inline: 16px; }
 #now { padding-block: 14px; }
 #task { font-weight: 600; font-size: 18px; min-height: 1.45em; }
 .bar { height: 14px; margin: 6px 0; border-radius: 7px; background: var(--panel); overflow: hidden; }
@@ -53,17 +53,35 @@ input { height: 48px; padding: 0 12px; border: 2px solid var(--line); border-rad
 #speed { color: var(--soft); }
 #gas { background: var(--ore); color: #2b0f10; padding-block: 16px; margin-bottom: 14px; }
 #gas button { background: #2b0f10; color: #fff; } #gas .pair { margin-top: 10px; }
+#chosen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+#chosen button { padding: 8px 10px; text-align: left; align-self: stretch; font-size: 18px; line-height: 1.1; border: 2px solid var(--ore); background: none; }
+#chosen small { color: var(--soft); }
+#chosen .waiting { background: var(--ore); color: #2b0f10; } #chosen .waiting small { color: inherit; }
+.choices { display: grid; gap: 10px; }
+.choice { display: grid; grid-template-columns: 26px 1fr auto; gap: 12px; align-items: center; width: 100%; padding: 12px; text-align: left; border: 2px solid var(--line); border-radius: 10px; background: none; font: 700 20px/1.2 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+.choice small { margin-top: 3px; color: var(--soft); }
+.choice em { font: 600 15px Barlow, system-ui, sans-serif; color: var(--ore); }
+.choice[aria-pressed=true] { background: var(--ore); border-color: var(--ore); color: #2b0f10; cursor: default; }
+.choice[aria-pressed=true] :is(small, em) { color: inherit; }
+.choice.on { border-color: var(--ore); }
+.choice .link { padding: 8px 0; font-size: 15px; max-width: 90px; }
+.tick { width: 26px; height: 26px; border: 2px solid var(--soft); border-radius: 50%; }
+.choice[aria-pressed=true] .tick, .choice.on .tick { border-color: #2b0f10; background: #2b0f10 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cpath d='m5 11 4 5 8-10' fill='none' stroke='%23ffd84a' stroke-width='3'/%3E%3C/svg%3E"); }
+#goal-numbers { margin-bottom: 12px; }
+#columns section { scroll-margin-top: 16px; }
 #stores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 #stores div { padding: 10px 12px; border-radius: 10px; background: var(--panel); }
 #stores b { display: block; font-size: 32px; line-height: 1; font-variant-numeric: tabular-nums; }
 #stores small { color: var(--soft); }
-#hire { width: 100%; padding: 4px; font-size: 16px; min-height: 44px; margin-top: 4px; }
 #message { padding-block: 12px 0; }
 #columns { display: grid; gap: 26px; padding-block: 24px; }
 #columns > div { display: grid; gap: 26px; align-content: start; }
-#upgrades li { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding-block: 10px; border-top: 1px solid var(--line); }
-#upgrades small, #journal time { color: var(--soft); }
-#upgrades button { min-width: 104px; font-size: 16px; line-height: 1.15; }
+#upgrades { margin-top: 10px; }
+#upgrades li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding-block: 8px; border-top: 1px solid var(--line); }
+#upgrades span { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+#upgrades small, #journal time, .hint { color: var(--soft); }
+.hint { margin-bottom: 10px; }
+#plan { font-weight: 600; }
 #journal { max-height: 380px; overflow-y: auto; }
 #journal li { display: grid; grid-template-columns: 58px 1fr; gap: 10px; padding-block: 7px; border-top: 1px solid var(--line); }
 #journal time { font-size: 14px; padding-top: 2px; }
